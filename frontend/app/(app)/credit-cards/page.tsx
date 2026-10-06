@@ -226,11 +226,13 @@ export default function CreditCardsPage() {
 
   async function submitPayment(event: FormEvent) {
     event.preventDefault();
+    const statement = detail?.summary.latestStatement;
     await mutate("/api/credit-cards/payment", {
       ...paymentForm,
       amount: Number(paymentForm.amount),
       paymentAccountId: paymentForm.paymentAccountId || null,
-      note: paymentForm.note || null
+      note: paymentForm.note || null,
+      statementImportBatchId: statement && statement.remainingAmount > 0 ? statement.statementId : null
     }, paymentForm.creditCardAccountId, () => setPaymentForm({ ...emptyPayment, creditCardAccountId: paymentForm.creditCardAccountId, paymentAccountId: paymentForm.paymentAccountId }));
   }
 
@@ -523,13 +525,25 @@ export default function CreditCardsPage() {
 
                       {activeOperation === "payment" && (
                         <TransactionForm title={t("cardPayment")} selectedCard={detail.summary} onSubmit={submitPayment} onClear={() => setPaymentForm({ ...emptyPayment, creditCardAccountId: detail.summary.accountId, paymentAccountId: detail.summary.paymentAccountId ?? paymentForm.paymentAccountId })} actionLabel="確認繳款" preview={<OperationPreview rows={[
-                          ["目前已結帳應繳", money(billedOutstanding(detail.summary), detail.summary.currencyCode)],
-                          ["目前總未繳", money(detail.summary.outstandingAmount, detail.summary.currencyCode)],
+                          ...((detail.summary.latestStatement ? [
+                            ["本期帳單", money(detail.summary.latestStatement.statementAmount, detail.summary.currencyCode)],
+                            ["已繳", money(detail.summary.latestStatement.paidAmount, detail.summary.currencyCode)],
+                            ["剩餘應繳", money(detail.summary.latestStatement.remainingAmount, detail.summary.currencyCode)],
+                            ["繳款截止日", detail.summary.latestStatement.paymentDueDate ? formatDate(detail.summary.latestStatement.paymentDueDate) : "-"],
+                            ["Ledger 卡債", money(detail.summary.latestStatement.ledgerReferenceAmount, detail.summary.currencyCode)],
+                            ["差異待核對", money(detail.summary.latestStatement.reconciliationDifference, detail.summary.currencyCode)]
+                          ] : [
+                            ["Ledger 已結帳應繳", money(billedOutstanding(detail.summary), detail.summary.currencyCode)],
+                            ["Ledger 總未繳", money(detail.summary.outstandingAmount, detail.summary.currencyCode)]
+                          ]) as Array<[string, string]>),
                           ["本次繳款", paymentForm.amount ? money(numericAmount(paymentForm.amount), detail.summary.currencyCode) : "-"],
-                          ["繳款後預估未繳", paymentForm.amount ? money(Math.max(detail.summary.outstandingAmount - numericAmount(paymentForm.amount), 0), detail.summary.currencyCode) : "-"]
-                        ]} note="信用卡繳款會降低信用卡負債並扣除付款帳戶資產，不會再次計入一般支出。" actions={<>
-                          <Button type="button" variant="outline" size="sm" onClick={() => setPaymentForm({ ...paymentForm, amount: String(billedOutstanding(detail.summary)) })}>填入已結帳應繳</Button>
-                          <Button type="button" variant="outline" size="sm" onClick={() => setPaymentForm({ ...paymentForm, amount: String(detail.summary.outstandingAmount) })}>填入總未繳</Button>
+                          ["繳款後 Ledger 卡債", paymentForm.amount ? money(Math.max(detail.summary.outstandingAmount - Math.min(numericAmount(paymentForm.amount), detail.summary.outstandingAmount), 0), detail.summary.currencyCode) : "-"]
+                        ]} note={detail.summary.latestStatement?.needsReconciliation
+                          ? "Statement 與 Ledger 尚有差異；不影響銀行帳單的應繳金額，差異會保留供後續核對，不會建立假支出。"
+                          : "信用卡繳款會扣除付款帳戶資產並降低現有卡債，不會再次計入一般支出。"} actions={<>
+                          {detail.summary.latestStatement && detail.summary.latestStatement.remainingAmount > 0 && <Button type="button" variant="outline" size="sm" onClick={() => setPaymentForm({ ...paymentForm, amount: String(detail.summary.latestStatement!.remainingAmount) })}>繳本期帳單</Button>}
+                          {!detail.summary.latestStatement && <Button type="button" variant="outline" size="sm" onClick={() => setPaymentForm({ ...paymentForm, amount: String(billedOutstanding(detail.summary)) })}>填入 Ledger 已結帳應繳</Button>}
+                          <Button type="button" variant="outline" size="sm" onClick={() => setPaymentForm({ ...paymentForm, amount: String(detail.summary.outstandingAmount) })}>填入 Ledger 總未繳</Button>
                         </>} />}>
                           <select className="ui-input" value={paymentForm.paymentAccountId} onChange={(e) => setPaymentForm({ ...paymentForm, paymentAccountId: e.target.value })}><option value="">{t("defaultPaymentAccount")}</option>{activePaymentAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select>
                           <MoneyInput value={paymentForm.amount} onChange={(value) => setPaymentForm({ ...paymentForm, amount: value })} />

@@ -50,6 +50,22 @@ export type TransactionDto = { id: string; type: TransactionType; status: Transa
 export type PagedTransactionsDto = { items: TransactionDto[]; page: number; pageSize: number; totalCount: number; totalPages: number };
 export type TransactionMutationDto = { accountId?: string | null; categoryId?: string | null; fromAccountId?: string | null; toAccountId?: string | null; amount: number; transactionDate: string; payee?: string | null; note?: string | null };
 export type StatementPeriodDto = { startDate: string; endDate: string };
+export type StatementPaymentStatus = "Unpaid" | "PartiallyPaid" | "Paid";
+export type CreditCardStatementSummaryDto = {
+  statementId: string;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  paymentDueDate?: string | null;
+  statementAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  paymentStatus: StatementPaymentStatus;
+  ledgerReferenceAmount: number;
+  reconciliationDifference: number;
+  needsReconciliation: boolean;
+  ledgerLiabilityAppliedAmount: number;
+  unreconciledPaymentAmount: number;
+};
 export type CreditCardDto = {
   accountId: string;
   accountName: string;
@@ -80,6 +96,7 @@ export type CreditCardDto = {
   nextClosingDate: string;
   nextPaymentDueDate: string;
   remainingInstallmentCommitment: number;
+  latestStatement?: CreditCardStatementSummaryDto | null;
 };
 export type InstallmentScheduleItemDto = { id: string; installmentNumber: number; dueDate: string; amount: number; transactionId?: string | null; status: "Pending" | "Posted" | "Paid" | "Cancelled" };
 export type InstallmentPlanDto = {

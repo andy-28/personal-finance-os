@@ -781,6 +781,56 @@ namespace PersonalFinance.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PersonalFinance.Domain.StatementImports.CreditCardStatementPayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<decimal>("LedgerLiabilityAppliedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("ledger_liability_applied_amount");
+
+                    b.Property<decimal>("LedgerOutstandingBeforePayment")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("ledger_outstanding_before_payment");
+
+                    b.Property<Guid>("StatementImportBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("statement_import_batch_id");
+
+                    b.Property<Guid>("TransactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transaction_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StatementImportBatchId");
+
+                    b.HasIndex("TransactionId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "StatementImportBatchId");
+
+                    b.ToTable("credit_card_statement_payments", (string)null);
+                });
+
             modelBuilder.Entity("PersonalFinance.Domain.StatementImports.StatementImportBatch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1581,6 +1631,21 @@ namespace PersonalFinance.Infrastructure.Persistence.Migrations
                     b.HasOne("PersonalFinance.Domain.Users.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PersonalFinance.Domain.StatementImports.CreditCardStatementPayment", b =>
+                {
+                    b.HasOne("PersonalFinance.Domain.StatementImports.StatementImportBatch", null)
+                        .WithMany()
+                        .HasForeignKey("StatementImportBatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PersonalFinance.Domain.Transactions.Transaction", null)
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

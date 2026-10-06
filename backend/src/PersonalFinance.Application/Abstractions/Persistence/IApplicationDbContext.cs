@@ -27,6 +27,7 @@ public interface IApplicationDbContext
     IQueryable<InstallmentScheduleItem> InstallmentScheduleItems { get; }
     IQueryable<StatementImportBatch> StatementImportBatches { get; }
     IQueryable<StatementImportRow> StatementImportRows { get; }
+    IQueryable<CreditCardStatementPayment> CreditCardStatementPayments => Array.Empty<CreditCardStatementPayment>().AsQueryable();
     IQueryable<RecurringTransactionTemplate> RecurringTransactionTemplates { get; }
     IQueryable<RecurringTransactionOccurrence> RecurringTransactionOccurrences { get; }
     IQueryable<Transaction> Transactions { get; }
@@ -48,6 +49,7 @@ public interface IApplicationDbContext
     void AddInstallmentPlan(InstallmentPlan installmentPlan);
     void AddStatementImportBatch(StatementImportBatch batch);
     void AddStatementImportRows(IEnumerable<StatementImportRow> rows);
+    void AddCreditCardStatementPayment(CreditCardStatementPayment payment) => throw new NotSupportedException("Statement payments are not supported by this context.");
     void AddRecurringTransactionTemplate(RecurringTransactionTemplate template);
     void AddRecurringTransactionOccurrence(RecurringTransactionOccurrence occurrence);
     void AddTransaction(Transaction transaction);

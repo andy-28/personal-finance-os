@@ -4,11 +4,13 @@ using PersonalFinance.Application.Abstractions.Authentication;
 using PersonalFinance.Application.Abstractions.Persistence;
 using PersonalFinance.Application.Abstractions.Time;
 using PersonalFinance.Application.Common;
+using PersonalFinance.Application.CreditCards;
 using PersonalFinance.Application.FinancialOperations.Models;
 using PersonalFinance.Domain.Accounts;
 using PersonalFinance.Domain.CreditCards;
 using PersonalFinance.Domain.FinancialEvents;
 using PersonalFinance.Domain.Recurring;
+using PersonalFinance.Domain.StatementImports;
 using PersonalFinance.Domain.Transactions;
 using PersonalFinance.Domain.TransactionCaptures;
 
@@ -346,6 +348,34 @@ public sealed class FinancialOperationsHandler :
         foreach (var card in cards)
         {
             var outstanding = Math.Max(balances.GetValueOrDefault(card.AccountId), 0m);
+            var statement = _db.StatementImportBatches
+                .Where(batch => batch.UserId == userId
+                    && batch.CreditCardAccountId == card.AccountId
+                    && batch.Status == StatementImportBatchStatus.Completed
+                    && batch.StatementAmount != null)
+                .OrderByDescending(batch => batch.StatementPeriodEnd)
+                .ThenByDescending(batch => batch.CreatedAtUtc)
+                .FirstOrDefault();
+            if (statement is not null)
+            {
+                var payments = _db.CreditCardStatementPayments
+                    .Where(payment => payment.UserId == userId && payment.StatementImportBatchId == statement.Id)
+                    .ToArray();
+                var summary = StatementPaymentCalculator.Create(statement, payments, outstanding);
+                var dueDate = statement.PaymentDueDate ?? StatementPeriodCalculator.Calculate(today, card.StatementClosingDay, card.PaymentDueDay).NextPaymentDueDate;
+                var cashFlowDate = dueDate < today ? today : dueDate;
+                if (summary.RemainingAmount > 0m && cashFlowDate <= through)
+                {
+                    timeline.Add(new CashFlowItemDto($"card-statement:{statement.Id}", "CreditCard", "CardPayment", dueDate < today ? "Overdue" : "Projected",
+                        accountNames.GetValueOrDefault(card.AccountId, card.CardName), dueDate, cashFlowDate, -summary.RemainingAmount,
+                        accounts.FirstOrDefault(account => account.Id == card.AccountId)?.CurrencyCode ?? "TWD", false, card.PaymentAccountId,
+                        card.PaymentAccountId is { } statementPaymentAccountId ? accountNames.GetValueOrDefault(statementPaymentAccountId) : null, null,
+                        summary.NeedsReconciliation
+                            ? $"依已確認帳單剩餘應繳推估；Statement 與 Ledger 差額 {summary.ReconciliationDifference:0.00} 保留待核對。"
+                            : "依已確認帳單剩餘應繳與帳單繳款日推估。"));
+                }
+                continue;
+            }
             var schedule = StatementPeriodCalculator.Calculate(today, card.StatementClosingDay, card.PaymentDueDay);
             if (outstanding <= 0 || schedule.NextPaymentDueDate > through) continue;
             timeline.Add(new CashFlowItemDto($"card:{card.AccountId}:{schedule.NextPaymentDueDate:yyyyMMdd}", "CreditCard", "CardPayment", "Projected",

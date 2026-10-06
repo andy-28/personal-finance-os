@@ -95,6 +95,19 @@ public sealed class Transaction : Entity
         return transaction;
     }
 
+    public static Transaction CreateCreditCardStatementPayment(Guid userId, Guid paymentAccountId, Guid creditCardAccountId, decimal paymentAmount, decimal ledgerLiabilityAppliedAmount, DateOnly paymentDate, string? note, DateTimeOffset utcNow)
+    {
+        EnsurePositive(paymentAmount);
+        if (ledgerLiabilityAppliedAmount < 0 || ledgerLiabilityAppliedAmount > paymentAmount)
+            throw new ArgumentOutOfRangeException(nameof(ledgerLiabilityAppliedAmount), "Applied card liability must be between zero and the payment amount.");
+        if (paymentAccountId == creditCardAccountId) throw new ArgumentException("Payment accounts must be different.", nameof(creditCardAccountId));
+        var transaction = new Transaction(Guid.NewGuid(), userId, TransactionType.CreditCardPayment, paymentDate, null, null, note, utcNow);
+        transaction.AddEntry(paymentAccountId, -paymentAmount, utcNow);
+        if (ledgerLiabilityAppliedAmount > 0)
+            transaction.AddEntry(creditCardAccountId, -ledgerLiabilityAppliedAmount, utcNow);
+        return transaction;
+    }
+
     public void UpdateIncome(Guid accountId, Guid categoryId, decimal amount, DateOnly transactionDate, string? payee, string? note, DateTimeOffset utcNow)
     {
         EnsureCanUpdate(TransactionType.Income);

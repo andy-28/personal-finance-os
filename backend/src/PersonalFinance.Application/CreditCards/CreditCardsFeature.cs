@@ -230,9 +230,52 @@ public sealed class CreditCardsHandler :
         var validation = ValidatePaymentAccount(userId.Value, request.Request.CreditCardAccountId, paymentAccountId);
         if (validation.IsFailure) return Result<TransactionDto>.Failure(validation.Errors.ToArray());
 
-        var transaction = Transaction.CreateCreditCardPayment(userId.Value, paymentAccountId.Value, request.Request.CreditCardAccountId, request.Request.Amount, request.Request.PaymentDate, request.Request.Note, _dateTimeProvider.UtcNow);
-        var metadata = CreditCardTransactionMetadata.Create(userId.Value, transaction.Id, request.Request.CreditCardAccountId, request.Request.PaymentDate, null, null, null, _dateTimeProvider.UtcNow);
-        await SaveTransactionWithMetadata(transaction, metadata, cancellationToken);
+        Transaction? transaction = null;
+        try
+        {
+            await _db.ExecuteInTransactionAsync(async ct =>
+            {
+                var currentOutstanding = Math.Max(GetPostedBalances(userId.Value).GetValueOrDefault(request.Request.CreditCardAccountId), 0m);
+                CreditCardStatementPayment? statementPayment = null;
+                if (request.Request.StatementImportBatchId is { } statementId)
+                {
+                    var statement = _db.StatementImportBatches.FirstOrDefault(candidate => candidate.Id == statementId
+                        && candidate.UserId == userId.Value
+                        && candidate.CreditCardAccountId == request.Request.CreditCardAccountId
+                        && candidate.Status == StatementImportBatchStatus.Completed
+                        && candidate.StatementAmount != null);
+                    if (statement is null) throw new StatementPaymentException(Error.NotFound("StatementImportBatchId", "Confirmed credit card statement was not found."));
+                    var payments = _db.CreditCardStatementPayments.Where(payment => payment.UserId == userId.Value && payment.StatementImportBatchId == statement.Id).ToArray();
+                    var summary = StatementPaymentCalculator.Create(statement, payments, currentOutstanding);
+                    if (request.Request.Amount > summary.RemainingAmount)
+                        throw new StatementPaymentException(Error.Validation("Amount", "Payment cannot exceed the remaining statement amount."));
+
+                    var appliedAmount = Math.Min(request.Request.Amount, currentOutstanding);
+                    transaction = Transaction.CreateCreditCardStatementPayment(userId.Value, paymentAccountId.Value, request.Request.CreditCardAccountId,
+                        request.Request.Amount, appliedAmount, request.Request.PaymentDate, request.Request.Note, _dateTimeProvider.UtcNow);
+                    statementPayment = CreditCardStatementPayment.Create(userId.Value, statement.Id, transaction.Id, request.Request.Amount,
+                        appliedAmount, currentOutstanding, _dateTimeProvider.UtcNow);
+                }
+                else
+                {
+                    if (request.Request.Amount > currentOutstanding)
+                        throw new StatementPaymentException(Error.Validation("Amount", "Payment cannot exceed the current Ledger outstanding when no statement is selected."));
+                    transaction = Transaction.CreateCreditCardPayment(userId.Value, paymentAccountId.Value, request.Request.CreditCardAccountId,
+                        request.Request.Amount, request.Request.PaymentDate, request.Request.Note, _dateTimeProvider.UtcNow);
+                }
+
+                var metadata = CreditCardTransactionMetadata.Create(userId.Value, transaction.Id, request.Request.CreditCardAccountId, request.Request.PaymentDate, null, null, null, _dateTimeProvider.UtcNow);
+                _db.AddTransaction(transaction);
+                _db.AddCreditCardTransactionMetadata(metadata);
+                if (statementPayment is not null) _db.AddCreditCardStatementPayment(statementPayment);
+                await _db.SaveChangesAsync(ct);
+            }, cancellationToken);
+        }
+        catch (StatementPaymentException ex)
+        {
+            return Result<TransactionDto>.Failure(ex.Error);
+        }
+        if (transaction is null) return Result<TransactionDto>.Failure(Error.Failure("CreditCardPayment", "Payment could not be created."));
         return Result<TransactionDto>.Success(ToTransactionDto(transaction));
     }
 
@@ -304,6 +347,7 @@ public sealed class CreditCardsHandler :
                 var schedule = StatementPeriodCalculator.Calculate(today, card.StatementClosingDay, card.PaymentDueDay);
                 var statement = GetEstimatedStatement(userId, card.AccountId, schedule.CurrentStatementPeriod);
                 var billed = GetLatestBilledStatement(userId, card.AccountId, outstanding);
+                var latestStatement = GetLatestStatementSummary(userId, card.AccountId, outstanding);
                 decimal? available = card.CreditLimit is null ? null : Math.Max(card.CreditLimit.Value - outstanding + creditBalance, 0m);
                 decimal? utilization = card.CreditLimit is null ? null : outstanding / card.CreditLimit.Value;
                 var paymentName = card.PaymentAccountId is { } paymentId && accounts.TryGetValue(paymentId, out var paymentAccount) ? paymentAccount.Name : null;
@@ -336,7 +380,8 @@ public sealed class CreditCardsHandler :
                     statement.Net,
                     schedule.NextClosingDate,
                     schedule.NextPaymentDueDate,
-                    installmentCommitments.GetValueOrDefault(card.AccountId));
+                    installmentCommitments.GetValueOrDefault(card.AccountId),
+                    latestStatement);
             })
             .ToArray();
     }
@@ -395,6 +440,23 @@ public sealed class CreditCardsHandler :
 
         var billedOutstanding = Math.Max(statementAmount - creditsAfterStatement, 0m);
         return new BilledStatementAmounts(statementAmount, Math.Min(billedOutstanding, currentOutstanding));
+    }
+
+    private CreditCardStatementSummaryDto? GetLatestStatementSummary(Guid userId, Guid creditCardAccountId, decimal currentOutstanding)
+    {
+        var statement = _db.StatementImportBatches
+            .Where(batch => batch.UserId == userId
+                && batch.CreditCardAccountId == creditCardAccountId
+                && batch.Status == StatementImportBatchStatus.Completed
+                && batch.StatementAmount != null)
+            .OrderByDescending(batch => batch.StatementPeriodEnd)
+            .ThenByDescending(batch => batch.CreatedAtUtc)
+            .FirstOrDefault();
+        if (statement is null) return null;
+        var payments = _db.CreditCardStatementPayments
+            .Where(payment => payment.UserId == userId && payment.StatementImportBatchId == statement.Id)
+            .ToArray();
+        return StatementPaymentCalculator.Create(statement, payments, currentOutstanding);
     }
 
     private IReadOnlyList<TransactionDto> BuildCreditCardTransactionDtos(Guid userId, Guid creditCardAccountId)
@@ -496,7 +558,12 @@ public sealed class CreditCardsHandler :
         var category = transaction.CategoryId is { } categoryId ? _db.Categories.FirstOrDefault(candidate => candidate.Id == categoryId) : null;
         var entryDtos = entries.Select(entry => new TransactionEntryDto(entry.AccountId, accounts.TryGetValue(entry.AccountId, out var account) ? account.Name : "Unknown account", entry.Amount)).ToArray();
         var categoryDto = category is null ? null : new TransactionCategoryDto(category.Id, category.Name, category.Icon, category.Type);
-        var displayAmount = Math.Abs(transaction.Type == TransactionType.Transfer || transaction.Type == TransactionType.CreditCardPayment ? entryDtos.Where(entry => entry.Amount < 0).Max(entry => entry.Amount) : entryDtos.Sum(entry => entry.Amount));
+        var displayAmount = Math.Abs(transaction.Type == TransactionType.Transfer || transaction.Type == TransactionType.CreditCardPayment ? entryDtos.Where(entry => entry.Amount < 0).Min(entry => entry.Amount) : entryDtos.Sum(entry => entry.Amount));
         return new TransactionDto(transaction.Id, transaction.Type, transaction.Status, transaction.TransactionDate, categoryDto, transaction.Payee, transaction.Note, displayAmount, entryDtos, transaction.CreatedAtUtc, transaction.UpdatedAtUtc, transaction.VoidedAtUtc);
+    }
+
+    private sealed class StatementPaymentException(Error error) : Exception(error.Message)
+    {
+        public Error Error { get; } = error;
     }
 }

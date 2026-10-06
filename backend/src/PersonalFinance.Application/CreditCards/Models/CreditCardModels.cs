@@ -1,9 +1,25 @@
 using PersonalFinance.Application.Transactions.Models;
 using PersonalFinance.Domain.CreditCards;
+using PersonalFinance.Domain.StatementImports;
 
 namespace PersonalFinance.Application.CreditCards.Models;
 
 public sealed record StatementPeriodDto(DateOnly StartDate, DateOnly EndDate);
+
+public sealed record CreditCardStatementSummaryDto(
+    Guid StatementId,
+    DateOnly? PeriodStart,
+    DateOnly? PeriodEnd,
+    DateOnly? PaymentDueDate,
+    decimal StatementAmount,
+    decimal PaidAmount,
+    decimal RemainingAmount,
+    StatementPaymentStatus PaymentStatus,
+    decimal LedgerReferenceAmount,
+    decimal ReconciliationDifference,
+    bool NeedsReconciliation,
+    decimal LedgerLiabilityAppliedAmount,
+    decimal UnreconciledPaymentAmount);
 
 public sealed record CreditCardDto(
     Guid AccountId,
@@ -34,7 +50,8 @@ public sealed record CreditCardDto(
     decimal EstimatedStatementAmount,
     DateOnly NextClosingDate,
     DateOnly NextPaymentDueDate,
-    decimal RemainingInstallmentCommitment);
+    decimal RemainingInstallmentCommitment,
+    CreditCardStatementSummaryDto? LatestStatement);
 
 public sealed record CreditCardDetailDto(CreditCardDto Summary, IReadOnlyList<TransactionDto> RecentTransactions, IReadOnlyList<InstallmentPlanDto> InstallmentPlans);
 
@@ -52,7 +69,7 @@ public sealed record CreditCardRequest(
 
 public sealed record CreditCardPurchaseRequest(Guid CreditCardAccountId, Guid CategoryId, decimal Amount, DateOnly PurchaseDate, DateOnly? PostedDate, string? Merchant, string? Note);
 public sealed record CreditCardRefundRequest(Guid CreditCardAccountId, decimal Amount, DateOnly RefundDate, Guid? OriginalTransactionId, string? Note);
-public sealed record CreditCardPaymentRequest(Guid CreditCardAccountId, Guid? PaymentAccountId, decimal Amount, DateOnly PaymentDate, string? Note);
+public sealed record CreditCardPaymentRequest(Guid CreditCardAccountId, Guid? PaymentAccountId, decimal Amount, DateOnly PaymentDate, string? Note, Guid? StatementImportBatchId);
 
 public sealed record InstallmentPlanRequest(Guid CreditCardAccountId, string Merchant, string? Description, DateOnly PurchaseDate, decimal OriginalAmount, int InstallmentCount, DateOnly FirstInstallmentDate);
 public sealed record PostInstallmentScheduleItemRequest(DateOnly? PostingDate, Guid? CategoryId, string? Note);

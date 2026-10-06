@@ -96,6 +96,42 @@ public sealed class FinancialOperationsHandlerTests
     }
 
     [Fact]
+    public async Task Confirmed_Statement_Drives_Card_Due_And_Partial_Payment_Uses_Remaining()
+    {
+        var userId = Guid.NewGuid();
+        var db = new FakeDb();
+        var bank = Account.Create(userId, "Richart", AccountType.Checking, "TWD", null, 0, Now);
+        var cardAccount = Account.Create(userId, "Richart Go Go", AccountType.CreditCard, "TWD", null, 1, Now);
+        db.AccountItems.AddRange([bank, cardAccount]);
+        db.CardItems.Add(CreditCardAccount.Create(userId, cardAccount.Id, "Richart", "Go Go", "5801", 200000m, 2, 5, bank.Id, Now));
+        db.AddLedger(Transaction.CreateCreditCardPurchase(userId, cardAccount.Id, Guid.NewGuid(), 13252m,
+            new DateOnly(2026, 9, 10), "Imported ledger", null, Now));
+        var statement = StatementImportBatch.Create(userId, cardAccount.Id, "Richart", "statement.pdf", "richart-202609", "test", Now);
+        statement.MarkParsed(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30), new DateOnly(2026, 10, 5),
+            null, null, null, 21504m, null, false, Now);
+        statement.MarkPosted(false, Now);
+        db.StatementItems.Add(statement);
+
+        var beforePayment = await Handler(db, userId).Handle(new GetFinancialOperationsQuery(), CancellationToken.None);
+
+        var due = Assert.Single(beforePayment.Value.Timeline, item => item.Kind == "CardPayment");
+        Assert.Equal(-21504m, due.Amount);
+        Assert.Equal(new DateOnly(2026, 10, 5), due.CashFlowDate);
+
+        var paymentTransaction = Transaction.CreateCreditCardStatementPayment(userId, bank.Id, cardAccount.Id, 10000m, 10000m,
+            new DateOnly(2026, 10, 1), null, Now.AddMinutes(1));
+        db.AddLedger(paymentTransaction);
+        db.StatementPaymentItems.Add(CreditCardStatementPayment.Create(userId, statement.Id, paymentTransaction.Id,
+            10000m, 10000m, 13252m, Now.AddMinutes(1)));
+
+        var afterPayment = await Handler(db, userId).Handle(new GetFinancialOperationsQuery(), CancellationToken.None);
+
+        var remainingDue = Assert.Single(afterPayment.Value.Timeline, item => item.Kind == "CardPayment");
+        Assert.Equal(-11504m, remainingDue.Amount);
+        Assert.Contains("8252.00", remainingDue.Note);
+    }
+
+    [Fact]
     public async Task Promotion_Creates_One_Realized_Work_Item_Without_Mutating_Ledger()
     {
         var userId = Guid.NewGuid();
@@ -304,6 +340,8 @@ public sealed class FinancialOperationsHandlerTests
         public List<TransactionCapture> CaptureItems { get; } = [];
         public List<Transaction> TransactionItems { get; } = [];
         public List<TransactionEntry> EntryItems { get; } = [];
+        public List<StatementImportBatch> StatementItems { get; } = [];
+        public List<CreditCardStatementPayment> StatementPaymentItems { get; } = [];
         public IQueryable<User> Users => Array.Empty<User>().AsQueryable();
         public IQueryable<RefreshToken> RefreshTokens => Array.Empty<RefreshToken>().AsQueryable();
         public IQueryable<Account> Accounts => AccountItems.AsQueryable();
@@ -316,8 +354,9 @@ public sealed class FinancialOperationsHandlerTests
         public IQueryable<CreditCardTransactionMetadata> CreditCardTransactionMetadata => Array.Empty<CreditCardTransactionMetadata>().AsQueryable();
         public IQueryable<InstallmentPlan> InstallmentPlans => Array.Empty<InstallmentPlan>().AsQueryable();
         public IQueryable<InstallmentScheduleItem> InstallmentScheduleItems => Array.Empty<InstallmentScheduleItem>().AsQueryable();
-        public IQueryable<StatementImportBatch> StatementImportBatches => Array.Empty<StatementImportBatch>().AsQueryable();
+        public IQueryable<StatementImportBatch> StatementImportBatches => StatementItems.AsQueryable();
         public IQueryable<StatementImportRow> StatementImportRows => Array.Empty<StatementImportRow>().AsQueryable();
+        public IQueryable<CreditCardStatementPayment> CreditCardStatementPayments => StatementPaymentItems.AsQueryable();
         public IQueryable<RecurringTransactionTemplate> RecurringTransactionTemplates => Array.Empty<RecurringTransactionTemplate>().AsQueryable();
         public IQueryable<RecurringTransactionOccurrence> RecurringTransactionOccurrences => Array.Empty<RecurringTransactionOccurrence>().AsQueryable();
         public IQueryable<Transaction> Transactions => TransactionItems.AsQueryable();
@@ -339,6 +378,7 @@ public sealed class FinancialOperationsHandlerTests
         public void AddInstallmentPlan(InstallmentPlan installmentPlan) { }
         public void AddStatementImportBatch(StatementImportBatch batch) { }
         public void AddStatementImportRows(IEnumerable<StatementImportRow> rows) { }
+        public void AddCreditCardStatementPayment(CreditCardStatementPayment payment) => StatementPaymentItems.Add(payment);
         public void AddRecurringTransactionTemplate(RecurringTransactionTemplate template) { }
         public void AddRecurringTransactionOccurrence(RecurringTransactionOccurrence occurrence) { }
         public void AddTransaction(Transaction transaction) => AddLedger(transaction);

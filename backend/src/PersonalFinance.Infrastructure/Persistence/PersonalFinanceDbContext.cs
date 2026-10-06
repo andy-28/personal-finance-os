@@ -33,6 +33,7 @@ public sealed class PersonalFinanceDbContext : DbContext, IApplicationDbContext
     public DbSet<InstallmentScheduleItem> InstallmentScheduleItems => Set<InstallmentScheduleItem>();
     public DbSet<StatementImportBatch> StatementImportBatches => Set<StatementImportBatch>();
     public DbSet<StatementImportRow> StatementImportRows => Set<StatementImportRow>();
+    public DbSet<CreditCardStatementPayment> CreditCardStatementPayments => Set<CreditCardStatementPayment>();
     public DbSet<RecurringTransactionTemplate> RecurringTransactionTemplates => Set<RecurringTransactionTemplate>();
     public DbSet<RecurringTransactionOccurrence> RecurringTransactionOccurrences => Set<RecurringTransactionOccurrence>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
@@ -55,6 +56,7 @@ public sealed class PersonalFinanceDbContext : DbContext, IApplicationDbContext
     IQueryable<InstallmentScheduleItem> IApplicationDbContext.InstallmentScheduleItems => InstallmentScheduleItems;
     IQueryable<StatementImportBatch> IApplicationDbContext.StatementImportBatches => StatementImportBatches;
     IQueryable<StatementImportRow> IApplicationDbContext.StatementImportRows => StatementImportRows;
+    IQueryable<CreditCardStatementPayment> IApplicationDbContext.CreditCardStatementPayments => CreditCardStatementPayments;
     IQueryable<RecurringTransactionTemplate> IApplicationDbContext.RecurringTransactionTemplates => RecurringTransactionTemplates;
     IQueryable<RecurringTransactionOccurrence> IApplicationDbContext.RecurringTransactionOccurrences => RecurringTransactionOccurrences;
     IQueryable<Transaction> IApplicationDbContext.Transactions => Transactions;
@@ -76,6 +78,7 @@ public sealed class PersonalFinanceDbContext : DbContext, IApplicationDbContext
     public void AddInstallmentPlan(InstallmentPlan installmentPlan) => InstallmentPlans.Add(installmentPlan);
     public void AddStatementImportBatch(StatementImportBatch batch) => StatementImportBatches.Add(batch);
     public void AddStatementImportRows(IEnumerable<StatementImportRow> rows) => StatementImportRows.AddRange(rows);
+    public void AddCreditCardStatementPayment(CreditCardStatementPayment payment) => CreditCardStatementPayments.Add(payment);
     public void AddRecurringTransactionTemplate(RecurringTransactionTemplate template) => RecurringTransactionTemplates.Add(template);
     public void AddRecurringTransactionOccurrence(RecurringTransactionOccurrence occurrence) => RecurringTransactionOccurrences.Add(occurrence);
     public void AddTransaction(Transaction transaction) => Transactions.Add(transaction);

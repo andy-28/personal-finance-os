@@ -1,5 +1,6 @@
 using PersonalFinance.Domain.CreditCards;
 using PersonalFinance.Domain.Transactions;
+using PersonalFinance.Domain.StatementImports;
 
 namespace PersonalFinance.Domain.Tests;
 
@@ -39,6 +40,24 @@ public sealed class CreditCardDomainTests
         Assert.Equal(TransactionType.CreditCardPayment, transaction.Type);
         Assert.Contains(transaction.Entries, entry => entry.AccountId == PaymentAccountId && entry.Amount == -5000m);
         Assert.Contains(transaction.Entries, entry => entry.AccountId == CreditCardAccountId && entry.Amount == -5000m);
+    }
+
+    [Fact]
+    public void Statement_Payment_Deducts_Full_Cash_But_Does_Not_Create_Negative_Card_Liability()
+    {
+        var transaction = Transaction.CreateCreditCardStatementPayment(UserId, PaymentAccountId, CreditCardAccountId,
+            21504m, 13252m, new DateOnly(2026, 10, 6), "Richart 2026/09 statement", Now);
+
+        Assert.Contains(transaction.Entries, entry => entry.AccountId == PaymentAccountId && entry.Amount == -21504m);
+        Assert.Contains(transaction.Entries, entry => entry.AccountId == CreditCardAccountId && entry.Amount == -13252m);
+        Assert.DoesNotContain(transaction.Entries, entry => entry.AccountId == CreditCardAccountId && entry.Amount == -21504m);
+    }
+
+    [Fact]
+    public void Statement_Payment_Relation_Rejects_Liability_Above_PrePayment_Outstanding()
+    {
+        Assert.Throws<ArgumentException>(() => CreditCardStatementPayment.Create(UserId, Guid.NewGuid(), Guid.NewGuid(),
+            21504m, 13253m, 13252m, Now));
     }
 
     [Fact]
