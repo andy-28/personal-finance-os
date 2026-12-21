@@ -12,7 +12,7 @@ export type BackendProblem = {
 };
 
 export function isTransientBackendStatus(status: number) {
-  return status === 408 || status === 502 || status === 503 || status === 504;
+  return status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
 }
 
 export function isAbortError(error: unknown) {

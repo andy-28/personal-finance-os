@@ -223,7 +223,7 @@ function isAbortError(error: unknown) {
 }
 
 export function isRetryableStatus(status: number) {
-  return status === 408 || status === 502 || status === 503 || status === 504;
+  return status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
 }
 
 function backendProblem(code: "BACKEND_UNAVAILABLE" | "BACKEND_TIMEOUT", status = code === "BACKEND_TIMEOUT" ? 504 : 503): ProblemDetails {
@@ -269,6 +269,9 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   const response = await fetch("/api/health", { cache: "no-store", signal });
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) {
+    if (isRetryableStatus(response.status)) {
+      throw new ApiError(response.status, backendProblem("BACKEND_UNAVAILABLE", response.status));
+    }
     throw new Error(`Health check failed with HTTP ${response.status}: expected JSON response.`);
   }
 

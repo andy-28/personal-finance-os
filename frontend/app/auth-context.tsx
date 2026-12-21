@@ -29,7 +29,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   function isRetryableAuthProblem(response: Response, problem: ProblemDetails) {
-    return problem.retryable === true || response.status === 408 || response.status === 502 || response.status === 503 || response.status === 504;
+    return problem.retryable === true || response.status === 408 || response.status === 429 || response.status === 502 || response.status === 503 || response.status === 504;
   }
 
   async function handleAuthResponse(response: Response) {
