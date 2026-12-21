@@ -157,6 +157,7 @@ builder.Services
         builder.Configuration.GetConnectionString("Redis")
             ?? throw new InvalidOperationException("ConnectionStrings:Redis is required."),
         name: "redis",
+        failureStatus: HealthStatus.Degraded,
         tags: ["cache", "redis"]);
 
 var app = builder.Build();
